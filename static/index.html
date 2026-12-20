@@ -1,632 +1,429 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Zero-Day Defense — C++ Backend + Canvas</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-    body {
-      background: radial-gradient(circle at 50% 15%, #162846 0%, #09101d 60%, #05080f 100%);
-      color: #e6f0ff;
-      font-family: "Segoe UI", system-ui, sans-serif;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-    }
-    #game-shell {
-      position: relative;
-      border-radius: 16px;
-      padding: 10px;
-      background: linear-gradient(145deg, #21385e, #0d1626);
-      box-shadow: 0 26px 70px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(56, 189, 248, 0.35), 0 0 38px rgba(14, 165, 233, 0.14);
-    }
-    canvas { display: block; border-radius: 11px; background: #070d18; cursor: pointer; }
-    #conn-badge {
-      position: absolute;
-      top: 18px;
-      right: 22px;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: rgba(7, 15, 29, 0.9);
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      color: #7dd3fc;
-      pointer-events: none;
-      letter-spacing: 0.4px;
-    }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zero-Day Defense</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#13233a;--plate:#e6eeec;--bg:#b9cbc7}
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{background:var(--bg);min-height:100vh;display:grid;place-items:center;padding:12px;font-family:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif}
+#shell{position:relative;width:min(100%,1120px);border:4px solid var(--ink);border-radius:18px;box-shadow:8px 8px 0 var(--ink);background:var(--plate);overflow:hidden}
+canvas{display:block;width:100%;height:auto;cursor:pointer}
+#badge{position:absolute;right:14px;bottom:10px;padding:3px 10px;border:2px solid var(--ink);border-radius:999px;background:#fff;color:var(--ink);font-size:12px;font-weight:700;pointer-events:none}
+#badge.live{background:#0f9d8a;color:#fff}
+#mute{position:absolute;left:14px;bottom:10px;padding:3px 10px;border:2px solid var(--ink);border-radius:999px;background:#fff;color:var(--ink);font:700 12px "Bricolage Grotesque","Trebuchet MS",sans-serif;cursor:pointer}
+#mute:focus-visible{outline:3px solid #f2a900}
+</style>
 </head>
 <body>
-  <div id="game-shell">
-    <canvas id="gameCanvas" width="1120" height="680"></canvas>
-    <div id="conn-badge">WS: CONNECTING</div>
-  </div>
-  <script>
-    (() => {
-      const canvas = document.getElementById("gameCanvas");
-      const badge = document.getElementById("conn-badge");
-      const ctx = canvas.getContext("2d");
-      const SCREEN_W = 1120, SCREEN_H = 680;
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = SCREEN_W * dpr;
-      canvas.height = SCREEN_H * dpr;
-      canvas.style.width = SCREEN_W + "px";
-      canvas.style.height = SCREEN_H + "px";
-      ctx.scale(dpr, dpr);
+<div id="shell">
+  <canvas id="c" width="1120" height="680" aria-label="Zero-Day Defense game board"></canvas>
+  <div id="badge" style="display:none">Connecting</div>
+  <button id="mute" type="button">Music on</button>
+</div>
+<script>
+(() => {
+const cv = document.getElementById("c"), badge = document.getElementById("badge"), ctx = cv.getContext("2d");
+const W = 1120, H = 680, dpr = window.devicePixelRatio || 1;
+cv.width = W * dpr; cv.height = H * dpr; ctx.scale(dpr, dpr);
 
-      const LANES = 5, COLS = 9, GRID_X = 145, GRID_Y = 136, CELL_W = 96, CELL_H = 98;
-      const PORT_NAMES = ["PORT 21", "PORT 22", "PORT 80", "PORT 443", "PORT 8080"];
-      const HERO_SPECS = [
-        { id: "miner",    name: "MINER",    cost: 50,  recharge: 4.0, accent: "#28d7f5" },
-        { id: "turret",   name: "TURRET",   cost: 100, recharge: 4.5, accent: "#32e084" },
-        { id: "firewall", name: "FIREWALL", cost: 75,  recharge: 8.0, accent: "#f5a623" },
-        { id: "cryo",     name: "CRYO",     cost: 125, recharge: 6.0, accent: "#5cc8ff" },
-        { id: "emp",      name: "EMP NODE", cost: 175, recharge: 8.5, accent: "#b85cff" }
-      ];
+/* Geometry must match engine.cpp */
+const LANES = 5, COLS = 9, GX = 145, GY = 136, CW = 96, CH = 98;
+const PORTS = ["Port 21", "Port 22", "Port 80", "Port 443", "Port 8080"];
 
-      // Pre-built futuristic crossed blue wire / PCB bus traces
-      const CIRCUIT_TRACES = (() => {
-        const traces = [];
-        for (let r = 0; r < LANES; r++) {
-          const y = GRID_Y + r * CELL_H + CELL_H * 0.5;
-          traces.push({
-            pts: [
-              [GRID_X - 18, y - 18],
-              [GRID_X + 140, y - 18],
-              [GRID_X + 185, y - 34],
-              [GRID_X + 540, y - 34],
-              [GRID_X + 585, y - 16],
-              [GRID_X + COLS * CELL_W + 10, y - 16]
-            ],
-            speed: 95 + r * 18,
-            offset: r * 170,
-            alpha: 0.22
-          });
-          traces.push({
-            pts: [
-              [GRID_X - 18, y + 20],
-              [GRID_X + 260, y + 20],
-              [GRID_X + 305, y + 36],
-              [GRID_X + 690, y + 36],
-              [GRID_X + 735, y + 18],
-              [GRID_X + COLS * CELL_W + 10, y + 18]
-            ],
-            speed: 80 + r * 14,
-            offset: r * 240 + 90,
-            alpha: 0.16
-          });
-        }
-        const crossCols = [1, 3, 5, 7];
-        crossCols.forEach((c, idx) => {
-          const x = GRID_X + c * CELL_W + CELL_W * 0.5;
-          traces.push({
-            pts: [
-              [x - 14, GRID_Y],
-              [x - 14, GRID_Y + 180],
-              [x + 12, GRID_Y + 235],
-              [x + 12, GRID_Y + LANES * CELL_H]
-            ],
-            speed: 65 + idx * 12,
-            offset: idx * 130,
-            alpha: 0.14
-          });
-        });
-        return traces;
-      })();
+/* Palette: lab plate, ink outlines, enamel colours */
+const INK = "#13233a", WHITE = "#fff", MUTED = "#4a6a66", LA = "#dfeae7", LB = "#d3e2de", LINE = "#a9bfb9";
+const RED = "#e8452c", GOLD = "#ffd84d", TEAL = "#0f9d8a";
+const HEROES = [
+  { id: "miner",    name: "Miner",    cost: 50,  recharge: 4.0, c: TEAL },
+  { id: "turret",   name: "Turret",   cost: 100, recharge: 4.5, c: "#2b8ce6" },
+  { id: "firewall", name: "Firewall", cost: 75,  recharge: 8.0, c: "#f2a900" },
+  { id: "cryo",     name: "Cryo",     cost: 125, recharge: 6.0, c: "#7fd3f0" },
+  { id: "emp",      name: "EMP node", cost: 175, recharge: 8.5, c: "#6b4ce6" }
+];
+const FONT = (w, s) => `${w} ${s}px "Bricolage Grotesque","Trebuchet MS",sans-serif`;
 
-      let state = null;
-      let selectedHero = 0;
-      let shovelMode = false;
-      let mouse = { x: 0, y: 0 };
-      let particles = [];
-      let lastWaveNum = 0;
-      let bannerTimer = 0;
-      let bannerText = "";
-      let ws = null;
-      let connected = false;
+let screen = "menu", muted = false, fresh = true, state = null, sel = 0, shovel = false, mouse = { x: 0, y: 0 }, parts = [], lastWave = 0, banner = 0, bannerText = "", ws = null, online = false;
 
-      function sendAction(payload) {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify(payload));
-        }
+/* ---------- drawing helpers ---------- */
+function rr(x, y, w, h, r) {
+  const d = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath(); ctx.moveTo(x + d, y);
+  ctx.arcTo(x + w, y, x + w, y + h, d); ctx.arcTo(x + w, y + h, x, y + h, d);
+  ctx.arcTo(x, y + h, x, y, d); ctx.arcTo(x, y, x + w, y, d); ctx.closePath();
+}
+function circ(x, y, r, f, s = INK, lw = 3) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7);
+  if (f) { ctx.fillStyle = f; ctx.fill(); }
+  if (s) { ctx.strokeStyle = s; ctx.lineWidth = lw; ctx.stroke(); }
+}
+function poly(x, y, r, n, rot, f, s = INK, lw = 3) {
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) { const a = rot + i * 6.2832 / n; ctx[i ? "lineTo" : "moveTo"](x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  ctx.closePath();
+  if (f) { ctx.fillStyle = f; ctx.fill(); }
+  if (s) { ctx.strokeStyle = s; ctx.lineWidth = lw; ctx.stroke(); }
+}
+function card(x, y, w, h, r, f, lw = 3, off = 4) {
+  ctx.fillStyle = INK; rr(x + off, y + off, w, h, r); ctx.fill();
+  ctx.fillStyle = f; ctx.strokeStyle = INK; ctx.lineWidth = lw; rr(x, y, w, h, r); ctx.fill(); ctx.stroke();
+}
+function txt(s, x, y, font, color, align = "left") {
+  ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = "middle"; ctx.fillText(s, x, y);
+}
+function spiky(x, y, r, n, rot, f, len = 7) {
+  ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  for (let i = 0; i < n; i++) {
+    const a = rot + i * 6.2832 / n, c = Math.cos(a), s = Math.sin(a);
+    ctx.beginPath(); ctx.moveTo(x + c * r, y + s * r); ctx.lineTo(x + c * (r + len), y + s * (r + len)); ctx.stroke();
+    circ(x + c * (r + len), y + s * (r + len), 3.2, INK, null);
+  }
+  circ(x, y, r, f);
+}
+function shadow(x, y, rx) { ctx.fillStyle = "rgba(19,35,58,.18)"; ctx.beginPath(); ctx.ellipse(x, y + 33, rx, 8, 0, 0, 7); ctx.fill(); }
+
+/* ---------- defenders: flat enamel tokens ---------- */
+function hero(id, x, y, o = {}) {
+  const { flash = 0, anim = 0, hp = 1, alpha = 1 } = o, col = flash ? WHITE : HEROES.find(h => h.id === id).c;
+  ctx.save(); ctx.globalAlpha = alpha;
+  if (alpha === 1) shadow(x, y, 26);
+  if (id === "miner") {
+    const p = anim * 5; poly(x, y, 27 + p, 6, .52, col);
+    for (let i = 0; i < 3; i++) { const a = i * 2.094 + anim * 1.5; circ(x + Math.cos(a) * 15, y + Math.sin(a) * 15, 4, WHITE, INK, 2); }
+    circ(x, y, 9 + p * .4, WHITE);
+  } else if (id === "turret") {
+    const r = anim * 7; ctx.fillStyle = INK; rr(x - 2 - r, y - 6, 36, 12, 5); ctx.fill();
+    circ(x - 6 - r * .4, y, 23, col);
+    ctx.fillStyle = WHITE; rr(x - 18 - r * .4, y - 8, 13, 7, 3); ctx.fill();
+    if (anim > .35) circ(x + 36 - r, y, 7 * anim, GOLD, null);
+  } else if (id === "firewall") {
+    ctx.fillStyle = flash ? WHITE : hp < .5 ? "#e8742c" : col; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+    rr(x - 24, y - 31, 48, 62, 10); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 2; ctx.beginPath();
+    for (const dy of [-10, 10]) { ctx.moveTo(x - 24, y + dy); ctx.lineTo(x + 24, y + dy); }
+    for (const [px, a, b] of [[0, -31, -10], [-12, -10, 10], [12, -10, 10], [0, 10, 31]]) { ctx.moveTo(x + px, y + a); ctx.lineTo(x + px, y + b); }
+    ctx.stroke();
+  } else if (id === "cryo") {
+    const r = anim * 6; ctx.fillStyle = INK; rr(x - r, y - 9, 34, 18, 6); ctx.fill();
+    poly(x - 5 - r * .4, y, 24, 6, 0, col); circ(x - 5 - r * .4, y, 8, WHITE, INK, 2);
+  } else {
+    circ(x, y, 23, col); poly(x, y, 31 + anim * 5, 4, .785, null, INK, 2.5); circ(x, y, 9, GOLD);
+  }
+  ctx.restore();
+}
+
+/* ---------- threats: spiked virions ---------- */
+function bug(m) {
+  const { x, y, phase: ph } = m, fl = m.flash, f = c => fl ? WHITE : m.slowed ? "#8fd3f4" : c;
+  shadow(x, y, m.id === "boss" ? 42 : 25);
+  if (m.id === "worm") {
+    const b = Math.sin(ph) * 3.5;
+    circ(x + 20, y + 7 - b, 12, f("#c8331d")); circ(x + 6, y + 2 + b, 14, f(RED));
+    spiky(x - 10, y - 4 - b, 16, 8, ph * .2, f(RED), 5);
+    circ(x - 15, y - 8 - b, 4.5, WHITE, INK, 2); circ(x - 16, y - 8 - b, 1.8, INK, null);
+  } else if (m.id === "trojan") {
+    const t = Math.sin(ph) * 4; ctx.fillStyle = f("#d6359a"); ctx.strokeStyle = INK; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x - 30, y + t); ctx.lineTo(x + 20, y - 18 + t); ctx.lineTo(x + 11, y + t); ctx.lineTo(x + 20, y + 18 + t); ctx.closePath(); ctx.fill(); ctx.stroke();
+    circ(x - 10, y - 1 + t, 4.5, GOLD, INK, 2);
+  } else if (m.id === "ransomware") {
+    const s = Math.abs(Math.sin(ph * .6)) * 4; ctx.fillStyle = f("#8f1d3a"); ctx.strokeStyle = INK; ctx.lineWidth = 3;
+    rr(x - 26, y - 30 - s, 52, 60, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = GOLD; rr(x - 11, y - 2 - s, 22, 18, 4); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y - 3 - s, 7, Math.PI, 0); ctx.stroke();
+  } else if (m.id === "spyware") {
+    const h = Math.sin(ph) * 5; spiky(x, y + h, 22, 6, ph * .15, f("#f2a900"), 6);
+    circ(x, y + h, 11, WHITE, INK, 2); circ(x - 3, y + h, 5, RED, INK, 2);
+  } else if (m.id === "ddos") {
+    const j = Math.sin(ph * 1.6) * 4, n = [[-9, -10 + j, 9], [10, -6 - j, 8], [0, 10 + j, 10]];
+    ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.beginPath();
+    n.forEach(([dx, dy], i) => ctx[i ? "lineTo" : "moveTo"](x + dx, y + dy)); ctx.closePath(); ctx.stroke();
+    n.forEach(([dx, dy, r]) => circ(x + dx, y + dy, r, f("#6b4ce6")));
+  } else {
+    const p = Math.sin(ph * .8) * 3; spiky(x, y - p, 34, 12, ph * .12, f(RED), 9);
+    ctx.fillStyle = INK; rr(x - 25, y - 11 - p, 50, 22, 6); ctx.fill();
+    txt("0-day", x, y - p + 1, FONT(800, 13), GOLD, "center");
+  }
+  const w = m.id === "boss" ? 76 : 46, yo = m.id === "boss" ? 56 : 38;
+  ctx.fillStyle = INK; rr(x - w / 2 - 2, y - yo - 2, w + 4, 10, 5); ctx.fill();
+  ctx.fillStyle = m.slowed ? "#8fd3f4" : RED; rr(x - w / 2, y - yo, Math.max(2, w * m.hp / m.maxHp), 6, 3); ctx.fill();
+}
+
+/* ---------- music: generated live with Web Audio, no audio files needed ---------- */
+const Music = (() => {
+  const BPM = 100, S = 60 / BPM / 4, hz = m => 440 * Math.pow(2, (m - 69) / 12);
+  const CH = [{ r: 45, t: [57, 60, 64] }, { r: 41, t: [53, 57, 60] }, { r: 48, t: [55, 60, 64] }, { r: 43, t: [55, 59, 62] }];
+  const MEL = [
+    [[0, 76, 3], [4, 72, 2], [6, 74, 2], [8, 76, 4], [12, 79, 3]],
+    [[0, 77, 3], [4, 72, 2], [6, 76, 2], [8, 77, 4], [12, 81, 3]],
+    [[0, 79, 3], [4, 76, 2], [6, 79, 2], [8, 84, 4], [12, 79, 3]],
+    [[0, 79, 3], [4, 74, 2], [6, 76, 2], [8, 74, 4], [12, 71, 3]]
+  ];
+  let ac, master, delay, noise, timer, step = 0, next = 0;
+  const level = .3;
+  function tone(t, f, d, type, g, o = {}) {
+    const osc = ac.createOscillator(), a = ac.createGain(); osc.type = type; osc.frequency.value = f;
+    let n = osc;
+    if (o.lp) { const q = ac.createBiquadFilter(); q.type = "lowpass"; q.frequency.value = o.lp; osc.connect(q); n = q; }
+    a.gain.setValueAtTime(.0001, t); a.gain.linearRampToValueAtTime(g, t + (o.atk || .01)); a.gain.exponentialRampToValueAtTime(.0001, t + d);
+    n.connect(a); a.connect(master);
+    if (o.send) { const s = ac.createGain(); s.gain.value = o.send; a.connect(s); s.connect(delay); }
+    osc.start(t); osc.stop(t + d + .05);
+  }
+  function kick(t) {
+    const o = ac.createOscillator(), a = ac.createGain();
+    o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(40, t + .12);
+    a.gain.setValueAtTime(.6, t); a.gain.exponentialRampToValueAtTime(.001, t + .18);
+    o.connect(a); a.connect(master); o.start(t); o.stop(t + .2);
+  }
+  function hat(t) {
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain();
+    src.buffer = noise; f.type = "highpass"; f.frequency.value = 7000;
+    a.gain.setValueAtTime(.09, t); a.gain.exponentialRampToValueAtTime(.001, t + .05);
+    src.connect(f); f.connect(a); a.connect(master); src.start(t); src.stop(t + .06);
+  }
+  function play(t, bar, s) {
+    const c = CH[bar];
+    if (s % 4 === 0) kick(t);
+    if (s % 4 === 2) hat(t);
+    if (s === 0) c.t.forEach(m => tone(t, hz(m), 16 * S, "sawtooth", .035, { lp: 900, atk: .6 }));
+    if (s === 0 || s === 6 || s === 10) tone(t, hz(c.r), S * 3, "sawtooth", .16, { lp: 380 });
+    if (s === 3 || s === 14) tone(t, hz(c.r + 12), S * 2, "sawtooth", .1, { lp: 500 });
+    if (s % 2 === 0) tone(t, hz(c.t[(s / 2) % 3] + 12), S * 2.5, "triangle", .07, { send: .4 });
+    for (const [at, m, len] of MEL[bar]) if (at === s) tone(t, hz(m), S * len, "sine", .1, { send: .35, atk: .02 });
+  }
+  function sched() {
+    if (next < ac.currentTime) next = ac.currentTime + .05;
+    while (next < ac.currentTime + .15) { play(next, Math.floor(step / 16) % 4, step % 16); next += S; step++; }
+  }
+  return {
+    start() {
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        master = ac.createGain(); master.gain.value = muted ? 0 : level; master.connect(ac.destination);
+        delay = ac.createDelay(); delay.delayTime.value = S * 3;
+        const fb = ac.createGain(); fb.gain.value = .32; delay.connect(fb); fb.connect(delay); delay.connect(master);
+        noise = ac.createBuffer(1, ac.sampleRate * .2, ac.sampleRate);
+        const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       }
+      ac.resume();
+      if (!timer) { next = ac.currentTime + .1; timer = setInterval(sched, 25); }
+    },
+    mute(m) { if (master) master.gain.setTargetAtTime(m ? 0 : level, ac.currentTime, .05); }
+  };
+})();
+const mute = document.getElementById("mute");
+function toggleMute() { muted = !muted; mute.textContent = muted ? "Music off" : "Music on"; Music.mute(muted); }
+mute.addEventListener("click", () => { toggleMute(); mute.blur(); });
 
-      function connectWs() {
-        const proto = location.protocol === "https:" ? "wss:" : "ws:";
-        ws = new WebSocket(`${proto}//${location.host}/ws/game`);
-        ws.onopen = () => {
-          connected = true;
-          badge.textContent = "C++ ENGINE LIVE";
-          badge.style.color = "#4ade80";
-          badge.style.borderColor = "rgba(74, 222, 128, 0.55)";
-        };
-        ws.onclose = () => {
-          connected = false;
-          badge.textContent = "WS: RECONNECTING";
-          badge.style.color = "#fbbf24";
-          setTimeout(connectWs, 1200);
-        };
-        ws.onmessage = (ev) => {
-          const next = JSON.parse(ev.data);
-          if (next.wave && next.wave.number !== lastWaveNum) {
-            lastWaveNum = next.wave.number;
-            bannerText = `WAVE ${next.wave.number}: ${next.wave.name}`;
-            bannerTimer = 3.0;
-          }
-          if (Array.isArray(next.events)) {
-            for (const e of next.events) {
-              const col = e.kind === "orb" ? "#66f2ff" : e.kind === "emp" ? "#ffd43b" : e.kind === "cryo" ? "#7dd3fc" : e.kind === "death" ? "#ff6b6b" : "#4ade80";
-              for (let i = 0; i < Math.min(14, e.count || 6); i++) {
-                const a = Math.random() * Math.PI * 2;
-                const sp = 45 + Math.random() * 125;
-                particles.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.36, maxLife: 0.36, color: col });
-              }
-            }
-          }
-          state = next;
-        };
+/* ---------- title screen ---------- */
+function start() {
+  if (screen !== "menu") return;
+  screen = "play"; Music.start(); badge.style.display = ""; connect();
+}
+function drawMenu(now) {
+  const t = now / 1000, hv = mouse.x >= 440 && mouse.x <= 680 && mouse.y >= 430 && mouse.y <= 502;
+  ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#e6eeec"; ctx.fillRect(0, 0, W, H);
+  txt("Zero-Day Defense", W / 2, 120, FONT(800, 76), INK, "center");
+  txt("Stop the malware before it reaches your ports.", W / 2, 186, FONT(500, 22), MUTED, "center");
+  ctx.fillStyle = LB; ctx.fillRect(0, 240, W, 130); ctx.fillStyle = INK; ctx.fillRect(0, 238, W, 3); ctx.fillRect(0, 370, W, 3);
+  HEROES.forEach((h, i) => hero(h.id, 150 + i * 88, 305 + Math.sin(t * 2 + i) * 3, { anim: h.id === "miner" ? .5 + Math.sin(t * 3) * .5 : 0 }));
+  txt("vs", 576, 305, FONT(800, 36), INK, "center");
+  ["worm", "trojan", "ransomware", "spyware", "ddos"].forEach((id, i) => bug({ id, x: 650 + i * 88, y: 305 + Math.sin(t * 2 + i) * 3, phase: t * 3 + i, hp: 1, maxHp: 1, flash: 0, slowed: false }));
+  card(440, 430, 240, 72, 14, hv ? "#12b39e" : TEAL, 4, hv ? 2 : 6);
+  txt("Start game", 560, 467, FONT(800, 28), WHITE, "center");
+  txt("Press Enter to start", W / 2, 535, FONT(500, 15), MUTED, "center");
+  txt("Collect bandwidth orbs and spend them on defenders in each lane.", W / 2, 585, FONT(500, 16), INK, "center");
+  txt("Every threat that reaches a port breaches your core. Survive every wave.", W / 2, 612, FONT(500, 16), INK, "center");
+}
+
+/* ---------- board ---------- */
+function board() {
+  const bw = COLS * CW, bh = LANES * CH;
+  for (let r = 0; r < LANES; r++) {
+    const ry = GY + r * CH;
+    ctx.fillStyle = r % 2 ? LB : LA; ctx.fillRect(GX, ry, bw, CH);
+    ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+    ctx.fillStyle = WHITE; rr(18, ry + 9, 112, CH - 18, 10); ctx.fill(); ctx.stroke();
+    txt(PORTS[r], 74, ry + CH / 2 + 1, FONT(700, 15), INK, "center");
+  }
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.beginPath();
+  for (let c = 1; c < COLS; c++) { ctx.moveTo(GX + c * CW, GY); ctx.lineTo(GX + c * CW, GY + bh); }
+  for (let r = 1; r < LANES; r++) { ctx.moveTo(GX, GY + r * CH); ctx.lineTo(GX + bw, GY + r * CH); }
+  ctx.stroke();
+  ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.strokeRect(GX, GY, bw, bh);
+  /* untrusted network, where threats enter */
+  const ox = GX + bw;
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, GY, W - ox - 8, bh); ctx.clip();
+  ctx.fillStyle = "#c4d5d1"; ctx.fillRect(ox, GY, W, bh);
+  ctx.strokeStyle = "rgba(19,35,58,.18)"; ctx.lineWidth = 2; ctx.beginPath();
+  for (let i = -bh; i < W; i += 16) { ctx.moveTo(ox + i, GY + bh); ctx.lineTo(ox + i + bh, GY); }
+  ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.translate(ox + 58, GY + bh / 2); ctx.rotate(Math.PI / 2);
+  txt("Untrusted network", 0, 0, FONT(700, 14), MUTED, "center"); ctx.restore();
+}
+
+function render(now) {
+  const dt = Math.min(.1, (now - render.t) / 1000 || 0); render.t = now;
+  if (banner > 0) banner = Math.max(0, banner - dt);
+  parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; });
+  parts = parts.filter(p => p.life > 0);
+
+  if (screen === "menu") { drawMenu(now); return requestAnimationFrame(render); }
+  ctx.clearRect(0, 0, W, H); ctx.fillStyle = "#e6eeec"; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#cfdedb"; ctx.fillRect(0, 0, W, 114);
+  ctx.fillStyle = INK; ctx.fillRect(0, 112, W, 3);
+
+  if (!state) {
+    txt("Connecting to the engine", W / 2, H / 2, FONT(800, 28), INK, "center");
+    txt("Start the server with: uvicorn server:app", W / 2, H / 2 + 34, FONT(500, 15), MUTED, "center");
+    return requestAnimationFrame(render);
+  }
+
+  /* HUD */
+  card(22, 14, 174, 86, 12, WHITE);
+  circ(62, 57, 17, GOLD); circ(62, 57, 7, WHITE, INK, 2);
+  txt(String(state.bandwidth), 94, 55, FONT(800, 32), INK);
+  txt("Bandwidth", 95, 80, FONT(700, 12), MUTED);
+
+  HEROES.forEach((s, i) => {
+    const aff = state.bandwidth >= s.cost, cd = state.cooldowns[i] || 0, cx = 215 + i * 112, cy = 16, on = sel === i && !shovel;
+    card(cx, cy, 102, 84, 10, aff ? (on ? "#fff2c2" : WHITE) : "#c3d2cf", on ? 5 : 3, on ? 2 : 4);
+    ctx.save(); ctx.translate(cx + 51, cy + 40); ctx.scale(.62, .62); hero(s.id, 0, 0, { alpha: aff ? .999 : .4 }); ctx.restore();
+    txt(s.name, cx + 8, cy + 13, FONT(700, 12), INK);
+    txt(String(s.cost), cx + 8, cy + 73, FONT(800, 15), aff ? INK : RED);
+    txt(String(i + 1), cx + 94, cy + 73, FONT(700, 12), MUTED, "right");
+    if (cd > 0) { ctx.fillStyle = "rgba(19,35,58,.55)"; rr(cx + 2, cy + 2, 98, 80 * Math.min(1, cd / s.recharge), 8); ctx.fill(); }
+  });
+
+  card(785, 24, 68, 68, 12, shovel ? RED : WHITE);
+  txt("Salvage", 819, 51, FONT(700, 12), shovel ? WHITE : INK, "center");
+  txt("X", 819, 71, FONT(800, 13), shovel ? GOLD : MUTED, "center");
+
+  const w = state.wave;
+  card(872, 16, 226, 84, 12, WHITE);
+  txt(`Wave ${w.number} of ${w.total}`, 888, 35, FONT(800, 16), INK);
+  txt(w.name, 888, 53, FONT(500, 12), MUTED);
+  ctx.fillStyle = LB; ctx.strokeStyle = INK; ctx.lineWidth = 2; rr(888, 63, 194, 10, 5); ctx.fill(); ctx.stroke();
+  const pr = Math.min(1, w.clock / w.duration);
+  if (pr > .02) { ctx.fillStyle = TEAL; rr(889, 64, 192 * pr, 8, 4); ctx.fill(); }
+  txt(`Score ${state.score}`, 888, 90, FONT(700, 13), INK);
+
+  board();
+
+  /* hover preview */
+  if (state.status === "playing" && mouse.x >= GX && mouse.x < GX + COLS * CW && mouse.y >= GY && mouse.y < GY + LANES * CH) {
+    const hc = Math.floor((mouse.x - GX) / CW), hr = Math.floor((mouse.y - GY) / CH), gx = GX + hc * CW, gy = GY + hr * CH;
+    ctx.fillStyle = shovel ? "rgba(232,69,44,.28)" : "rgba(15,157,138,.2)"; ctx.fillRect(gx + 2, gy + 2, CW - 4, CH - 4);
+    if (!shovel) hero(HEROES[sel].id, gx + CW / 2, gy + CH / 2, { alpha: .5 });
+  }
+
+  for (const sw of state.sweepers) {
+    if (!sw.active) continue;
+    const sy = GY + sw.lane * CH + CH / 2;
+    ctx.fillStyle = INK; rr(sw.x - 18, sy - 16, 36, 32, 8); ctx.fill();
+    ctx.fillStyle = TEAL; rr(sw.x - 12, sy - 10, 24, 20, 5); ctx.fill();
+    poly(sw.x + 18, sy, 8, 3, 0, WHITE, INK, 2);
+  }
+  for (const h of state.grid) {
+    hero(h.id, h.x, h.y, { flash: h.flash, anim: h.anim, hp: h.hp / h.maxHp });
+    if (h.hp < h.maxHp) {
+      ctx.fillStyle = INK; rr(h.x - 29, h.y + 36, 58, 10, 5); ctx.fill();
+      ctx.fillStyle = h.hp / h.maxHp > .5 ? TEAL : "#f2a900"; rr(h.x - 27, h.y + 38, Math.max(2, 54 * h.hp / h.maxHp), 6, 3); ctx.fill();
+    }
+  }
+  for (const m of state.malware) bug(m);
+  for (const p of state.projectiles) {
+    const py = p.y - 6;
+    if (p.id === "bolt") circ(p.x, py, 7, "#2b8ce6");
+    else if (p.id === "cryo") poly(p.x, py, 8.5, 6, p.x * .04, "#7fd3f0");
+    else { circ(p.x, py, 11, "#6b4ce6"); circ(p.x, py, 4, GOLD, null); }
+  }
+  for (const pt of parts) { ctx.save(); ctx.globalAlpha = Math.max(0, pt.life / pt.max); circ(pt.x, pt.y, 4, pt.color, INK, 1.5); ctx.restore(); }
+  for (const o of state.orbs) {
+    if (o.collected) continue;
+    const k = 1 + Math.sin(now / 200 + o.id) * .07;
+    circ(o.x, o.y, 19 * k, GOLD); circ(o.x, o.y, 8, WHITE, INK, 2);
+  }
+
+  if (banner > 0 && state.status === "playing") {
+    ctx.fillStyle = INK; ctx.fillRect(0, H / 2 - 34, W, 68);
+    txt(bannerText, W / 2, H / 2 + 2, FONT(800, 28), WHITE, "center");
+  }
+  txt("Hover over orbs to collect them. Keys 1 to 5 choose a defender, X salvages one.", W / 2, H - 18, FONT(500, 13), MUTED, "center");
+
+  if (state.status !== "playing") {
+    const win = state.status === "victory";
+    ctx.fillStyle = "rgba(19,35,58,.72)"; ctx.fillRect(0, 0, W, H);
+    card(210, 195, W - 420, 270, 18, WHITE, 4, 8);
+    txt(win ? "Core secured" : "Core breached", W / 2, 265, FONT(800, 44), win ? TEAL : RED, "center");
+    txt(`${state.kills} threats neutralized, score ${state.score}`, W / 2, 328, FONT(500, 22), INK, "center");
+    txt("Click anywhere or press R to play again", W / 2, 395, FONT(700, 20), INK, "center");
+  }
+  requestAnimationFrame(render);
+}
+
+/* ---------- connection (unchanged protocol) ---------- */
+function send(p) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(p)); }
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws/game`);
+  ws.onopen = () => { online = true; badge.textContent = "Engine live"; badge.className = "live"; if (fresh) { fresh = false; send({ action: "reset" }); } };
+  ws.onclose = () => { online = false; badge.textContent = "Reconnecting"; badge.className = ""; setTimeout(connect, 1200); };
+  ws.onmessage = ev => {
+    const n = JSON.parse(ev.data);
+    if (n.wave && n.wave.number !== lastWave) { lastWave = n.wave.number; bannerText = `Wave ${n.wave.number}: ${n.wave.name}`; banner = 3; }
+    for (const e of n.events || []) {
+      const color = { orb: GOLD, emp: "#6b4ce6", cryo: "#7fd3f0", death: RED }[e.kind] || TEAL;
+      for (let i = 0; i < Math.min(14, e.count || 6); i++) {
+        const a = Math.random() * 6.2832, sp = 45 + Math.random() * 125;
+        parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: .36, max: .36, color });
       }
+    }
+    state = n;
+  };
+}
 
-      function roundRectPath(x, y, w, h, r) {
-        const rad = Math.min(r, w / 2, h / 2);
-        ctx.beginPath();
-        ctx.moveTo(x + rad, y);
-        ctx.arcTo(x + w, y, x + w, y + h, rad);
-        ctx.arcTo(x + w, y + h, x, y + h, rad);
-        ctx.arcTo(x, y + h, x, y, rad);
-        ctx.arcTo(x, y, x + w, y, rad);
-        ctx.closePath();
-      }
-      function drawCircle(x, y, r, fill, stroke = null, lw = 2) {
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
-      }
-      function drawPolygon(cx, cy, r, sides, rot, fill, stroke = null, lw = 2) {
-        ctx.beginPath();
-        for (let i = 0; i < sides; i++) {
-          const a = rot + (i * Math.PI * 2) / sides;
-          const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
-          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
-      }
+/* ---------- input ---------- */
+const pos = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
+cv.addEventListener("mousemove", e => {
+  mouse = pos(e);
+  if (!state || state.status !== "playing") return;
+  for (const o of state.orbs) if (!o.collected && Math.hypot(mouse.x - o.x, mouse.y - o.y) <= 28) send({ action: "orb", id: o.id });
+});
+cv.addEventListener("mousedown", e => {
+  if (e.button !== 0) return;
+  if (screen === "menu") { const p = pos(e); if (p.x >= 440 && p.x <= 680 && p.y >= 430 && p.y <= 502) start(); return; }
+  if (!state) return;
+  const { x, y } = pos(e); mouse = { x, y };
+  if (state.status !== "playing") return send({ action: "reset" });
+  for (let i = 0; i < HEROES.length; i++) {
+    const cx = 215 + i * 112;
+    if (x >= cx && x <= cx + 102 && y >= 16 && y <= 100) {
+      if (state.bandwidth >= HEROES[i].cost && state.cooldowns[i] <= 0) { sel = i; shovel = false; }
+      return;
+    }
+  }
+  if (x >= 785 && x <= 853 && y >= 24 && y <= 92) { shovel = !shovel; return; }
+  if (x >= GX && x < GX + COLS * CW && y >= GY && y < GY + LANES * CH) {
+    const col = Math.floor((x - GX) / CW), row = Math.floor((y - GY) / CH);
+    if (shovel) { send({ action: "salvage", row, col }); shovel = false; }
+    else send({ action: "deploy", row, col, hero_id: HEROES[sel].id });
+  }
+});
+addEventListener("keydown", e => {
+  if (e.key.toLowerCase() === "m") toggleMute();
+  if (screen === "menu") { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); start(); } return; }
+  if (!state) return;
+  const k = e.key.toLowerCase();
+  if (state.status !== "playing") { if (k === "r") send({ action: "reset" }); return; }
+  if (k >= "1" && k <= "5") { sel = +k - 1; shovel = false; } else if (k === "x") shovel = !shovel;
+});
 
-      function drawFuturisticWireBackground(timeSec) {
-        const bgGrad = ctx.createLinearGradient(0, GRID_Y, SCREEN_W, GRID_Y + LANES * CELL_H);
-        bgGrad.addColorStop(0, "#071224");
-        bgGrad.addColorStop(0.5, "#0b1c36");
-        bgGrad.addColorStop(1, "#061020");
-        ctx.fillStyle = bgGrad;
-        ctx.fillRect(GRID_X, GRID_Y, COLS * CELL_W, LANES * CELL_H);
-
-        // Diagonal crossed blue bus lines across the battlefield
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(GRID_X, GRID_Y, COLS * CELL_W, LANES * CELL_H);
-        ctx.clip();
-
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.11)";
-        ctx.lineWidth = 1.2;
-        for (let i = -LANES * CELL_H; i < COLS * CELL_W + LANES * CELL_H; i += 76) {
-          ctx.beginPath();
-          ctx.moveTo(GRID_X + i, GRID_Y);
-          ctx.lineTo(GRID_X + i + LANES * CELL_H * 0.85, GRID_Y + LANES * CELL_H);
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.moveTo(GRID_X + i + LANES * CELL_H * 0.85, GRID_Y);
-          ctx.lineTo(GRID_X + i, GRID_Y + LANES * CELL_H);
-          ctx.stroke();
-        }
-
-        // Circuit traces + traveling blue data pulses
-        for (const tr of CIRCUIT_TRACES) {
-          ctx.strokeStyle = `rgba(56, 189, 248, ${tr.alpha})`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          tr.pts.forEach(([px, py], idx) => idx === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py));
-          ctx.stroke();
-
-          // Solder nodes at vertices
-          for (let i = 1; i < tr.pts.length - 1; i++) {
-            drawCircle(tr.pts[i][0], tr.pts[i][1], 3.2, "#0ea5e9", "#7dd3fc", 1);
-          }
-
-          // Compute polyline length for pulse
-          let totalLen = 0;
-          const segs = [];
-          for (let i = 0; i < tr.pts.length - 1; i++) {
-            const dx = tr.pts[i + 1][0] - tr.pts[i][0];
-            const dy = tr.pts[i + 1][1] - tr.pts[i][1];
-            const len = Math.hypot(dx, dy);
-            segs.push({ a: tr.pts[i], b: tr.pts[i + 1], len, start: totalLen });
-            totalLen += len;
-          }
-          if (totalLen > 0) {
-            const dist = (timeSec * tr.speed + tr.offset) % totalLen;
-            for (const s of segs) {
-              if (dist >= s.start && dist <= s.start + s.len) {
-                const t = (dist - s.start) / s.len;
-                const px = s.a[0] + (s.b[0] - s.a[0]) * t;
-                const py = s.a[1] + (s.b[1] - s.a[1]) * t;
-                drawCircle(px, py, 7, "rgba(56, 189, 248, 0.25)");
-                drawCircle(px, py, 3.2, "#bae6fd");
-                break;
-              }
-            }
-          }
-        }
-        ctx.restore();
-      }
-
-      function drawHeroGraphic(id, x, y, opts = {}) {
-        const { flash = false, anim = 0, hpRatio = 1, alpha = 1 } = opts;
-        ctx.save();
-        ctx.globalAlpha = alpha;
-
-        if (alpha === 1) {
-          ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-          ctx.beginPath(); ctx.ellipse(x, y + 33, 27, 9, 0, 0, Math.PI * 2); ctx.fill();
-        }
-
-        if (id === "miner") {
-          const pulse = anim * 6;
-          const g = ctx.createRadialGradient(x - 6, y - 8, 4, x, y, 30 + pulse);
-          g.addColorStop(0, flash ? "#fff" : "#67e8f9");
-          g.addColorStop(1, flash ? "#fff" : "#0284c7");
-          drawPolygon(x, y, 28 + pulse, 6, Math.PI / 6, g, "#e0f2fe", 2.5);
-          // Reactor coils
-          for (let i = 0; i < 3; i++) {
-            const a = (i * Math.PI * 2) / 3 + anim * 1.2;
-            drawCircle(x + Math.cos(a) * 16, y + Math.sin(a) * 16, 4.5, "#0f172a", "#38bdf8", 1.5);
-          }
-          drawCircle(x, y, 11 + pulse * 0.4, "#ecfeff", "#06b6d4", 2);
-        } else if (id === "turret") {
-          const r = anim * 7;
-          // Armored chassis & dual rail barrel
-          const g = ctx.createLinearGradient(x - 24, y - 24, x + 20, y + 24);
-          g.addColorStop(0, flash ? "#fff" : "#4ade80");
-          g.addColorStop(1, flash ? "#fff" : "#047857");
-          drawCircle(x - 6 - r * 0.4, y, 24, g, "#bbf7d0", 2.5);
-          ctx.fillStyle = flash ? "#fff" : "#0f172a";
-          ctx.strokeStyle = "#86efac"; ctx.lineWidth = 2;
-          roundRectPath(x - 2 - r, y - 13, 35, 10, 4); ctx.fill(); ctx.stroke();
-          roundRectPath(x - 2 - r, y + 4, 35, 10, 4); ctx.fill(); ctx.stroke();
-          // Glowing visor
-          ctx.fillStyle = "#ecfdf5";
-          roundRectPath(x - 19 - r * 0.4, y - 10, 14, 7, 3); ctx.fill();
-          if (anim > 0.35) drawCircle(x + 36 - r, y, 8 * anim, "#fef08a");
-        } else if (id === "firewall") {
-          const damaged = hpRatio < 0.5;
-          const g = ctx.createLinearGradient(x - 24, y - 32, x + 24, y + 32);
-          g.addColorStop(0, flash ? "#fff" : damaged ? "#fb923c" : "#fbbf24");
-          g.addColorStop(1, flash ? "#fff" : damaged ? "#9a3412" : "#b45309");
-          ctx.fillStyle = g; ctx.strokeStyle = "#fef3c7"; ctx.lineWidth = 3;
-          roundRectPath(x - 24, y - 31, 48, 62, 12); ctx.fill(); ctx.stroke();
-          // Energy ribs
-          ctx.strokeStyle = "rgba(15, 23, 42, 0.55)"; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(x - 16, y - 14); ctx.lineTo(x + 16, y - 14); ctx.moveTo(x - 16, y + 14); ctx.lineTo(x + 16, y + 14); ctx.stroke();
-          // Tactical visor
-          ctx.fillStyle = "#0f172a"; roundRectPath(x - 15, y - 8, 30, 12, 5); ctx.fill();
-          drawCircle(x - 7, y - 2, 3.5, "#fef08a"); drawCircle(x + 7, y - 2, 3.5, "#fef08a");
-        } else if (id === "cryo") {
-          const r = anim * 6;
-          const g = ctx.createRadialGradient(x - 4, y - 6, 3, x, y, 28);
-          g.addColorStop(0, flash ? "#fff" : "#bae6fd");
-          g.addColorStop(1, flash ? "#fff" : "#0369a1");
-          drawPolygon(x - 5 - r * 0.4, y, 25, 6, 0, g, "#e0f2fe", 2.5);
-          // Cryo nozzle + crystal fins
-          ctx.fillStyle = flash ? "#fff" : "#7dd3fc"; ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
-          roundRectPath(x - r, y - 10, 34, 20, 6); ctx.fill(); ctx.stroke();
-          drawPolygon(x - 6, y - 20, 8, 3, -Math.PI / 2, "#38bdf8", "#e0f2fe", 1.5);
-          drawPolygon(x - 6, y + 20, 8, 3, Math.PI / 2, "#38bdf8", "#e0f2fe", 1.5);
-        } else if (id === "emp") {
-          const ring = anim * 12;
-          const g = ctx.createRadialGradient(x, y, 4, x, y, 28);
-          g.addColorStop(0, flash ? "#fff" : "#f3e8ff");
-          g.addColorStop(0.55, flash ? "#fff" : "#a855f7");
-          g.addColorStop(1, flash ? "#fff" : "#4c1d95");
-          drawCircle(x, y, 24, g, "#fde047", 2.5);
-          drawPolygon(x, y, 31 + ring * 0.4, 4, Math.PI / 4, null, "rgba(253, 224, 71, 0.72)", 2);
-          drawCircle(x, y, 9, "#fef9c3", "#facc15", 2);
-        }
-        ctx.restore();
-      }
-
-      function drawMalware(m) {
-        const flash = m.flash, slowed = m.slowed, x = m.x, y = m.y;
-        ctx.fillStyle = "rgba(0,0,0,0.42)";
-        ctx.beginPath(); ctx.ellipse(x, y + 34, m.id === "boss" ? 42 : 26, 9, 0, 0, Math.PI * 2); ctx.fill();
-
-        if (m.id === "worm") {
-          const b = Math.sin(m.phase) * 3.5;
-          const c1 = flash ? "#fff" : slowed ? "#38bdf8" : "#fb7185";
-          const c2 = flash ? "#fff" : slowed ? "#0284c7" : "#be123c";
-          // Crawling legs
-          ctx.strokeStyle = c2; ctx.lineWidth = 3;
-          for (let i = -1; i <= 1; i++) {
-            const lx = x + i * 12, ly = y + 14 + Math.sin(m.phase + i) * 4;
-            ctx.beginPath(); ctx.moveTo(lx, y + 6); ctx.lineTo(lx - 4, ly + 10); ctx.stroke();
-          }
-          drawCircle(x + 20, y + 7 - b, 13, c2, "#fecdd3", 1.5);
-          drawCircle(x + 6, y + 2 + b, 15, c1, "#ffe4e6", 1.5);
-          drawCircle(x - 10, y - 4 - b, 17, c1, "#fff1f2", 2);
-          drawCircle(x - 16, y - 8 - b, 4.5, "#fde047", "#0f172a", 1.2);
-          drawCircle(x - 17, y - 8 - b, 2, "#0f172a");
-        } else if (m.id === "trojan") {
-          const t = Math.sin(m.phase) * 4.5;
-          // Jet fins
-          ctx.fillStyle = flash ? "#fff" : slowed ? "#7dd3fc" : "#f472b6";
-          drawPolygon(x + 12, y - 16 + t, 10, 3, 0, null, "#fbcfe8", 1.2);
-          drawPolygon(x + 12, y + 16 + t, 10, 3, Math.PI, null, "#fbcfe8", 1.2);
-          // Razor hull
-          const g = ctx.createLinearGradient(x - 28, y, x + 22, y);
-          g.addColorStop(0, flash ? "#fff" : slowed ? "#38bdf8" : "#c026d3");
-          g.addColorStop(1, flash ? "#fff" : slowed ? "#1d4ed8" : "#581c87");
-          ctx.fillStyle = g; ctx.strokeStyle = "#f5d0fe"; ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(x - 30, y + t);
-          ctx.lineTo(x + 20, y - 18 + t);
-          ctx.lineTo(x + 12, y + t);
-          ctx.lineTo(x + 20, y + 18 + t);
-          ctx.closePath();
-          ctx.fill(); ctx.stroke();
-          drawCircle(x - 10, y - 2 + t, 4.5, "#fef08a");
-        } else if (m.id === "ransomware") {
-          const s = Math.abs(Math.sin(m.phase * 0.6)) * 4;
-          const g = ctx.createLinearGradient(x - 26, y - 30, x + 26, y + 30);
-          g.addColorStop(0, flash ? "#fff" : slowed ? "#38bdf8" : "#e11d48");
-          g.addColorStop(1, flash ? "#fff" : slowed ? "#0f172a" : "#4c0519");
-          ctx.fillStyle = g; ctx.strokeStyle = "#fbbf24"; ctx.lineWidth = 3;
-          roundRectPath(x - 26, y - 30 - s, 52, 60, 11); ctx.fill(); ctx.stroke();
-          // Corner rivets
-          [[-18, -22], [18, -22], [-18, 22], [18, 22]].forEach(([rx, ry]) => drawCircle(x + rx, y + ry - s, 2.5, "#fde68a"));
-          // Padlock core
-          ctx.fillStyle = "#facc15"; roundRectPath(x - 11, y - 2 - s, 22, 18, 4); ctx.fill();
-          ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 3;
-          ctx.beginPath(); ctx.arc(x, y - 3 - s, 7.5, Math.PI, 0); ctx.stroke();
-        } else if (m.id === "spyware") {
-          const h = Math.sin(m.phase) * 5.5;
-          // Rotor blades
-          const rotSpan = 16 + Math.sin(m.phase * 2.5) * 10;
-          ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 2.5;
-          ctx.beginPath(); ctx.moveTo(x - rotSpan, y - 24 + h); ctx.lineTo(x + rotSpan, y - 24 + h); ctx.stroke();
-          drawPolygon(x, y + h, 24, 6, 0, flash ? "#fff" : slowed ? "#38bdf8" : "#f59e0b", "#fef3c7", 2.2);
-          drawCircle(x - 3, y + h, 10, "#0f172a", "#fde68a", 1.5);
-          drawCircle(x - 6, y + h, 4.5, "#ef4444");
-          drawCircle(x - 7, y + h - 1.5, 1.5, "#fff");
-        } else if (m.id === "ddos") {
-          const j = Math.sin(m.phase * 1.6) * 4;
-          const col = flash ? "#fff" : slowed ? "#38bdf8" : "#a855f7";
-          ctx.strokeStyle = "rgba(216, 180, 254, 0.7)"; ctx.lineWidth = 2;
-          ctx.beginPath(); ctx.moveTo(x - 9, y - 10 + j); ctx.lineTo(x + 10, y - 6 - j); ctx.lineTo(x, y + 10 + j); ctx.closePath(); ctx.stroke();
-          drawCircle(x - 9, y - 10 + j, 9.5, col, "#f3e8ff", 1.5);
-          drawCircle(x + 10, y - 6 - j, 8.5, col, "#f3e8ff", 1.5);
-          drawCircle(x, y + 10 + j, 10.5, col, "#f3e8ff", 1.5);
-          drawCircle(x - 11, y - 11 + j, 2.2, "#fff");
-          drawCircle(x + 8, y - 7 - j, 2.2, "#fff");
-        } else {
-          const p = Math.sin(m.phase * 0.8) * 3.5;
-          // Outer hazard ring
-          drawPolygon(x, y - p, 43, 8, m.phase * 0.12, null, "rgba(250, 204, 21, 0.55)", 2);
-          const g = ctx.createRadialGradient(x - 8, y - 10 - p, 6, x, y - p, 38);
-          g.addColorStop(0, flash ? "#fff" : "#fb7185");
-          g.addColorStop(0.65, flash ? "#fff" : "#be123c");
-          g.addColorStop(1, flash ? "#fff" : "#270610");
-          drawPolygon(x, y - p, 36, 8, Math.PI / 8, g, "#facc15", 3.5);
-          ctx.fillStyle = "#090d16"; roundRectPath(x - 25, y - 11 - p, 50, 22, 6); ctx.fill();
-          ctx.fillStyle = "#fef08a"; ctx.font = "bold 12px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-          ctx.fillText("0-DAY", x, y - p + 0.5);
-        }
-
-        const w = m.id === "boss" ? 76 : 46, yOff = m.id === "boss" ? 54 : 35;
-        ctx.fillStyle = "rgba(7, 11, 19, 0.9)"; roundRectPath(x - w / 2, y - yOff, w, 6.5, 3); ctx.fill();
-        ctx.fillStyle = slowed ? "#38bdf8" : "#f43f5e"; roundRectPath(x - w / 2, y - yOff, w * (m.hp / m.maxHp), 6.5, 3); ctx.fill();
-      }
-
-      canvas.addEventListener("mousemove", e => {
-        const rect = canvas.getBoundingClientRect();
-        mouse.x = e.clientX - rect.left; mouse.y = e.clientY - rect.top;
-        if (!state || state.status !== "playing") return;
-        for (const orb of state.orbs) {
-          if (!orb.collected && Math.hypot(mouse.x - orb.x, mouse.y - orb.y) <= 28) {
-            sendAction({ action: "orb", id: orb.id });
-          }
-        }
-      });
-
-      canvas.addEventListener("mousedown", e => {
-        if (e.button !== 0 || !state) return;
-        const rect = canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left, y = e.clientY - rect.top;
-        if (state.status !== "playing") { sendAction({ action: "reset" }); return; }
-        for (let i = 0; i < HERO_SPECS.length; i++) {
-          const cx = 215 + i * 112, cy = 16;
-          if (x >= cx && x <= cx + 102 && y >= cy && y <= cy + 84) {
-            if (state.bandwidth >= HERO_SPECS[i].cost && state.cooldowns[i] <= 0) {
-              selectedHero = i; shovelMode = false;
-            }
-            return;
-          }
-        }
-        if (x >= 785 && x <= 853 && y >= 24 && y <= 92) { shovelMode = !shovelMode; return; }
-        if (x >= GRID_X && x < GRID_X + COLS * CELL_W && y >= GRID_Y && y < GRID_Y + LANES * CELL_H) {
-          const col = Math.floor((x - GRID_X) / CELL_W), row = Math.floor((y - GRID_Y) / CELL_H);
-          if (shovelMode) { sendAction({ action: "salvage", row, col }); shovelMode = false; }
-          else sendAction({ action: "deploy", row, col, hero_id: HERO_SPECS[selectedHero].id });
-        }
-      });
-
-      window.addEventListener("keydown", e => {
-        if (!state) return;
-        const k = e.key.toLowerCase();
-        if (state.status !== "playing") { if (k === "r") sendAction({ action: "reset" }); return; }
-        if (k >= "1" && k <= "5") { selectedHero = parseInt(k, 10) - 1; shovelMode = false; }
-        else if (k === "x") shovelMode = !shovelMode;
-      });
-
-      let last = performance.now();
-      function render(now) {
-        const dt = Math.min(0.1, (now - last) / 1000); last = now;
-        const timeSec = now / 1000;
-        if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
-        particles.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; });
-        particles = particles.filter(p => p.life > 0);
-
-        ctx.clearRect(0, 0, SCREEN_W, SCREEN_H);
-        ctx.fillStyle = "#0b1424"; ctx.fillRect(0, 0, SCREEN_W, 114);
-        const barGrad = ctx.createLinearGradient(0, 112, SCREEN_W, 114);
-        barGrad.addColorStop(0, "#0ea5e9"); barGrad.addColorStop(0.5, "#38bdf8"); barGrad.addColorStop(1, "#0284c7");
-        ctx.fillStyle = barGrad; ctx.fillRect(0, 112, SCREEN_W, 2.5);
-
-        if (!state) {
-          drawFuturisticWireBackground(timeSec);
-          ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 24px Segoe UI, sans-serif"; ctx.textAlign = "center";
-          ctx.fillText("Waiting for C++ Backend Engine...", SCREEN_W / 2, SCREEN_H / 2);
-          requestAnimationFrame(render); return;
-        }
-
-        // Bandwidth box
-        ctx.fillStyle = "#091324"; ctx.strokeStyle = "#38d9f5"; ctx.lineWidth = 2;
-        roundRectPath(22, 14, 174, 86, 12); ctx.fill(); ctx.stroke();
-        drawCircle(62, 57, 17, "#06b6d4", "#cffafe", 2); drawCircle(62, 57, 8, "#fff");
-        ctx.fillStyle = "#fff"; ctx.font = "bold 30px Segoe UI, sans-serif"; ctx.textAlign = "left";
-        ctx.fillText(String(state.bandwidth), 94, 58);
-        ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 11px Segoe UI, sans-serif"; ctx.fillText("BANDWIDTH", 95, 78);
-
-        // Hero cards
-        for (let i = 0; i < HERO_SPECS.length; i++) {
-          const spec = HERO_SPECS[i], canAfford = state.bandwidth >= spec.cost, cd = state.cooldowns[i] || 0;
-          const cx = 215 + i * 112, cy = 16, sel = selectedHero === i && !shovelMode;
-          ctx.fillStyle = canAfford ? "#13233b" : "#0e1522"; ctx.strokeStyle = sel ? "#ffd43b" : "#3b5982"; ctx.lineWidth = sel ? 3 : 1.5;
-          roundRectPath(cx, cy, 102, 84, 10); ctx.fill(); ctx.stroke();
-          drawHeroGraphic(spec.id, cx + 51, cy + 42, { alpha: canAfford ? 1 : 0.35 });
-          ctx.fillStyle = "#dbeafe"; ctx.font = "bold 11px Segoe UI, sans-serif"; ctx.fillText(spec.name, cx + 8, cy + 14);
-          ctx.fillStyle = canAfford ? "#67e8f9" : "#f87171"; ctx.font = "bold 14px Segoe UI, sans-serif"; ctx.fillText(String(spec.cost), cx + 8, cy + 77);
-          ctx.fillStyle = "#94a3b8"; ctx.font = "11px Segoe UI, sans-serif"; ctx.textAlign = "right"; ctx.fillText(`[${i + 1}]`, cx + 94, cy + 77); ctx.textAlign = "left";
-          if (cd > 0) { ctx.fillStyle = "rgba(6, 11, 20, 0.75)"; roundRectPath(cx + 1, cy + 1, 100, 82 * (cd / spec.recharge), 9); ctx.fill(); }
-        }
-
-        // Salvage
-        ctx.fillStyle = shovelMode ? "#991b1b" : "#152236"; ctx.strokeStyle = shovelMode ? "#fde047" : "#4b6b94"; ctx.lineWidth = 2;
-        roundRectPath(785, 24, 68, 68, 12); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#fff"; ctx.font = "bold 11px Segoe UI, sans-serif"; ctx.textAlign = "center";
-        ctx.fillText("SALVAGE", 819, 53); ctx.fillStyle = "#fcd34d"; ctx.fillText("[X]", 819, 71);
-
-        // Wave box
-        const w = state.wave;
-        ctx.fillStyle = "#0b1424"; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.5;
-        roundRectPath(872, 16, 226, 84, 10); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = "#4ade80"; ctx.font = "bold 15px Segoe UI, sans-serif"; ctx.textAlign = "left"; ctx.fillText(`WAVE ${w.number} / ${w.total}`, 888, 37);
-        ctx.fillStyle = "#cbd5e1"; ctx.font = "11px Segoe UI, sans-serif"; ctx.fillText(w.name, 888, 54);
-        ctx.fillStyle = "#1e293b"; roundRectPath(888, 63, 194, 8, 4); ctx.fill();
-        ctx.fillStyle = "#38bdf8"; roundRectPath(888, 63, 194 * Math.min(1, w.clock / w.duration), 8, 4); ctx.fill();
-        ctx.fillStyle = "#fcd34d"; ctx.font = "bold 12px Segoe UI, sans-serif"; ctx.fillText(`Score: ${state.score}`, 888, 89);
-
-        // Core port panel
-        ctx.fillStyle = "#0b192e"; ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2;
-        roundRectPath(18, GRID_Y, 118, LANES * CELL_H, 10); ctx.fill(); ctx.stroke();
-
-        // Futuristic wire grid background
-        drawFuturisticWireBackground(timeSec);
-
-        for (let r = 0; r < LANES; r++) {
-          const ry = GRID_Y + r * CELL_H;
-          ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 14px Segoe UI, sans-serif"; ctx.textAlign = "center";
-          ctx.fillText(PORT_NAMES[r], 77, ry + 53);
-
-          for (let c = 0; c < COLS; c++) {
-            const cx = GRID_X + c * CELL_W;
-            ctx.fillStyle = (r + c) % 2 === 0 ? "rgba(14, 34, 59, 0.34)" : "rgba(8, 22, 42, 0.42)";
-            ctx.fillRect(cx, ry, CELL_W, CELL_H);
-            ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
-            ctx.lineWidth = 1;
-            ctx.strokeRect(cx, ry, CELL_W, CELL_H);
-          }
-        }
-
-        // Hover preview
-        if (state.status === "playing" && mouse.x >= GRID_X && mouse.x < GRID_X + COLS * CELL_W && mouse.y >= GRID_Y && mouse.y < GRID_Y + LANES * CELL_H) {
-          const hc = Math.floor((mouse.x - GRID_X) / CELL_W), hr = Math.floor((mouse.y - GRID_Y) / CELL_H);
-          const gx = GRID_X + hc * CELL_W, gy = GRID_Y + hr * CELL_H;
-          ctx.fillStyle = shovelMode ? "rgba(239,68,68,0.3)" : "rgba(56,189,248,0.18)";
-          ctx.fillRect(gx + 2, gy + 2, CELL_W - 4, CELL_H - 4);
-          if (!shovelMode) drawHeroGraphic(HERO_SPECS[selectedHero].id, gx + CELL_W * 0.5, gy + CELL_H * 0.5, { alpha: 0.45 });
-        }
-
-        // Sweepers
-        for (const sw of state.sweepers) {
-          if (!sw.active) continue;
-          const sy = GRID_Y + sw.lane * CELL_H + CELL_H * 0.5;
-          ctx.fillStyle = "#0284c7"; ctx.strokeStyle = "#bae6fd"; ctx.lineWidth = 2;
-          roundRectPath(sw.x - 18, sy - 16, 36, 32, 8); ctx.fill(); ctx.stroke();
-          drawPolygon(sw.x + 18, sy, 9, 3, 0, "#e0f2fe");
-        }
-
-        // Heroes
-        for (const h of state.grid) {
-          drawHeroGraphic(h.id, h.x, h.y, { flash: h.flash, anim: h.anim, hpRatio: h.hp / h.maxHp });
-          if (h.hp < h.maxHp) {
-            ctx.fillStyle = "rgba(7,12,22,0.88)"; roundRectPath(h.x - 27, h.y + 36, 54, 6, 3); ctx.fill();
-            ctx.fillStyle = h.hp / h.maxHp > 0.5 ? "#38ef7d" : "#ffa534"; roundRectPath(h.x - 27, h.y + 36, 54 * (h.hp / h.maxHp), 6, 3); ctx.fill();
-          }
-        }
-
-        // Malware
-        for (const m of state.malware) drawMalware(m);
-
-        // Projectiles
-        for (const p of state.projectiles) {
-          const py = p.y - 6;
-          if (p.id === "bolt") { drawCircle(p.x, py, 11, "rgba(74,222,128,0.28)"); drawCircle(p.x, py, 6.5, "#4ade80", "#dcfce7", 1.5); }
-          else if (p.id === "cryo") { drawPolygon(p.x, py, 8.5, 6, p.x * 0.04, "#38bdf8", "#fff", 1.8); }
-          else { drawCircle(p.x, py, 15, "rgba(250,204,21,0.34)"); drawCircle(p.x, py, 9, "#fde047", "#fef9c3", 1.8); }
-        }
-
-        // Particles
-        for (const pt of particles) { ctx.save(); ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife); drawCircle(pt.x, pt.y, 4, pt.color); ctx.restore(); }
-
-        // Orbs
-        for (const orb of state.orbs) {
-          drawCircle(orb.x, orb.y, 24, "rgba(56,189,248,0.28)"); drawCircle(orb.x, orb.y, 15, "#22d3ee", "#ecfeff", 2); drawCircle(orb.x, orb.y, 7, "#fff");
-        }
-
-        // Banner
-        if (bannerTimer > 0 && state.status === "playing") {
-          ctx.fillStyle = "rgba(6, 13, 25, 0.88)"; ctx.fillRect(0, SCREEN_H / 2 - 34, SCREEN_W, 68);
-          ctx.fillStyle = "#7dd3fc"; ctx.font = "bold 28px Segoe UI, sans-serif"; ctx.textAlign = "center";
-          ctx.fillText(bannerText, SCREEN_W / 2, SCREEN_H / 2 + 10);
-        }
-
-        ctx.fillStyle = "#94a3b8"; ctx.font = "13px Segoe UI, sans-serif"; ctx.textAlign = "center";
-        ctx.fillText(`Status: ${connected ? "Connected" : "Offline"}  •  Hover/click Bandwidth Orbs  •  [1-5] Heroes  •  [X] Salvage`, SCREEN_W / 2, SCREEN_H - 18);
-
-        if (state.status !== "playing") {
-          const isWin = state.status === "victory", accent = isWin ? "#4ade80" : "#f87171";
-          ctx.fillStyle = "rgba(5, 9, 17, 0.84)"; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
-          ctx.fillStyle = "#0b1424"; ctx.strokeStyle = accent; ctx.lineWidth = 3;
-          roundRectPath(210, 195, SCREEN_W - 420, 270, 18); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = accent; ctx.font = "bold 36px Segoe UI, sans-serif"; ctx.textAlign = "center";
-          ctx.fillText(isWin ? "CORE NETWORK SECURED!" : "CORE BREACHED — SYSTEM COMPROMISED", SCREEN_W / 2, 265);
-          ctx.fillStyle = "#f8fafc"; ctx.font = "22px Segoe UI, sans-serif";
-          ctx.fillText(`Threats Neutralized: ${state.kills}   |   Final Score: ${state.score}`, SCREEN_W / 2, 325);
-          ctx.fillStyle = "#fde047"; ctx.font = "bold 20px Segoe UI, sans-serif";
-          ctx.fillText("Click anywhere or press [R] to Play Again", SCREEN_W / 2, 395);
-        }
-        requestAnimationFrame(render);
-      }
-
-      connectWs();
-      requestAnimationFrame(render);
-    })();
-  </script>
+render.t = performance.now();
+(document.fonts && document.fonts.load ? document.fonts.load('800 20px "Bricolage Grotesque"').catch(() => {}) : Promise.resolve()).then(() => requestAnimationFrame(render));
+})();
+</script>
 </body>
 </html>
