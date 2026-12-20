@@ -10,12 +10,28 @@
 :root{--ink:#13233a;--plate:#e6eeec;--bg:#b9cbc7}
 *{box-sizing:border-box;margin:0;padding:0;user-select:none}
 body{background:var(--bg);min-height:100vh;display:grid;place-items:center;padding:12px;font-family:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif}
-#shell{position:relative;width:min(100%,1120px);border:4px solid var(--ink);border-radius:18px;box-shadow:8px 8px 0 var(--ink);background:var(--plate);overflow:hidden}
+#shell{position:relative;width:min(100%,1140px);border:4px solid var(--ink);border-radius:18px;box-shadow:8px 8px 0 var(--ink);background:var(--plate);overflow:hidden}
 canvas{display:block;width:100%;height:auto;cursor:pointer}
 #badge{position:absolute;right:14px;bottom:10px;padding:3px 10px;border:2px solid var(--ink);border-radius:999px;background:#fff;color:var(--ink);font-size:12px;font-weight:700;pointer-events:none}
 #badge.live{background:#0f9d8a;color:#fff}
-#mute{position:absolute;left:14px;bottom:10px;padding:3px 10px;border:2px solid var(--ink);border-radius:999px;background:#fff;color:var(--ink);font:700 12px "Bricolage Grotesque","Trebuchet MS",sans-serif;cursor:pointer}
-#mute:focus-visible{outline:3px solid #f2a900}
+#mute,#intel-btn{position:absolute;bottom:10px;padding:3px 10px;border:2px solid var(--ink);border-radius:999px;background:#fff;color:var(--ink);font:700 12px "Bricolage Grotesque","Trebuchet MS",sans-serif;cursor:pointer}
+#mute{left:14px}
+#intel-btn{left:98px}
+#mute:focus-visible,#intel-btn:focus-visible,#intel-close:focus-visible{outline:3px solid #f2a900}
+#intel-modal{position:absolute;inset:14px;border:3px solid var(--ink);border-radius:16px;box-shadow:6px 6px 0 var(--ink);background:var(--plate);padding:22px 26px;display:none;flex-direction:column;gap:14px;overflow:auto;z-index:20}
+#intel-modal.open{display:flex}
+.intel-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:3px solid var(--ink);padding-bottom:12px}
+.intel-top h2{font-size:26px;font-weight:800;color:var(--ink);line-height:1.1}
+.intel-top p{margin-top:5px;font-size:14px;color:#4a6a66;max-width:780px}
+#intel-close{padding:7px 14px;border:2.5px solid var(--ink);border-radius:10px;background:#ffd84d;color:var(--ink);font:800 13px "Bricolage Grotesque","Trebuchet MS",sans-serif;cursor:pointer;white-space:nowrap}
+.intel-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.intel-card{background:#fff;border:2.5px solid var(--ink);border-radius:12px;box-shadow:4px 4px 0 var(--ink);padding:14px 16px}
+.intel-card h3{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:#0f9d8a;margin-bottom:8px}
+.intel-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #d3e2de;font-size:13px}
+.intel-row:last-child{border-bottom:none}
+.intel-row strong{color:var(--ink);white-space:nowrap}
+.intel-row span{color:#4a6a66;text-align:right}
+@media (max-width:860px){.intel-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -23,6 +39,35 @@ canvas{display:block;width:100%;height:auto;cursor:pointer}
   <canvas id="c" width="1120" height="680" aria-label="Zero-Day Defense game board"></canvas>
   <div id="badge" style="display:none">Connecting</div>
   <button id="mute" type="button">Music on</button>
+  <button id="intel-btn" type="button">Guide [I]</button>
+  <div id="intel-modal" role="dialog" aria-modal="true" aria-labelledby="intel-title">
+    <div class="intel-top">
+      <div>
+        <h2 id="intel-title">Zero-Day Defense — Field Intel</h2>
+        <p>Hold Ports 21, 22, 80, 443, and 8080 across 5 escalating waves. Hover over Bandwidth orbs to collect them, press 1–5 to deploy, X to salvage (50% refund), and use each lane's Surge Sweeper as a last line of defense.</p>
+      </div>
+      <button id="intel-close" type="button">Close [Esc]</button>
+    </div>
+    <div class="intel-grid">
+      <div class="intel-card">
+        <h3>Defenders (5 Heroes)</h3>
+        <div class="intel-row"><strong>[1] Miner · 50 BW</strong><span>90 HP · +25 BW orb every 6.5s</span></div>
+        <div class="intel-row"><strong>[2] Turret · 100 BW</strong><span>110 HP · 28 DMG bolt every 1.3s</span></div>
+        <div class="intel-row"><strong>[3] Firewall · 75 BW</strong><span>480 HP · Frontline tank</span></div>
+        <div class="intel-row"><strong>[4] Cryo · 125 BW</strong><span>110 HP · 18 DMG + 55% slow (3.2s)</span></div>
+        <div class="intel-row"><strong>[5] EMP node · 175 BW</strong><span>130 HP · 55 DMG splash (115 px)</span></div>
+      </div>
+      <div class="intel-card">
+        <h3>Threats (6 Malware Types)</h3>
+        <div class="intel-row"><strong>Worm</strong><span>100 HP · Speed 36 · 20 DMG</span></div>
+        <div class="intel-row"><strong>Trojan</strong><span>75 HP · Speed 70 · 24 DMG (Fast)</span></div>
+        <div class="intel-row"><strong>Ransomware</strong><span>340 HP · Speed 21 · 45 DMG · 25% slow res</span></div>
+        <div class="intel-row"><strong>Spyware</strong><span>135 HP · Speed 50 · 22 DMG · 65% slow res</span></div>
+        <div class="intel-row"><strong>DDoS</strong><span>55 HP · Speed 62 · 15 DMG (Swarm)</span></div>
+        <div class="intel-row"><strong>0-day Boss</strong><span>680 HP · Speed 17 · 70 DMG · 50% slow res · 500 pts</span></div>
+      </div>
+    </div>
+  </div>
 </div>
 <script>
 (() => {
@@ -215,13 +260,23 @@ const Music = (() => {
   };
 })();
 const mute = document.getElementById("mute");
+const intelBtn = document.getElementById("intel-btn");
+const intelModal = document.getElementById("intel-modal");
+const intelClose = document.getElementById("intel-close");
 function toggleMute() { muted = !muted; mute.textContent = muted ? "Music off" : "Music on"; Music.mute(muted); }
+function toggleIntel(force) {
+  const open = typeof force === "boolean" ? force : !intelModal.classList.contains("open");
+  intelModal.classList.toggle("open", open);
+  if (!open) intelBtn.blur();
+}
 mute.addEventListener("click", () => { toggleMute(); mute.blur(); });
+intelBtn.addEventListener("click", () => toggleIntel());
+intelClose.addEventListener("click", () => toggleIntel(false));
 
 /* ---------- title screen ---------- */
 function start() {
   if (screen !== "menu") return;
-  screen = "play"; Music.start(); badge.style.display = ""; connect();
+  screen = "play"; intelBtn.textContent = "Intel [I]"; Music.start(); badge.style.display = ""; connect();
 }
 function drawMenu(now) {
   const t = now / 1000, hv = mouse.x >= 440 && mouse.x <= 680 && mouse.y >= 430 && mouse.y <= 502;
@@ -389,11 +444,11 @@ function connect() {
 const pos = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
 cv.addEventListener("mousemove", e => {
   mouse = pos(e);
-  if (!state || state.status !== "playing") return;
+  if (intelModal.classList.contains("open") || !state || state.status !== "playing") return;
   for (const o of state.orbs) if (!o.collected && Math.hypot(mouse.x - o.x, mouse.y - o.y) <= 28) send({ action: "orb", id: o.id });
 });
 cv.addEventListener("mousedown", e => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || intelModal.classList.contains("open")) return;
   if (screen === "menu") { const p = pos(e); if (p.x >= 440 && p.x <= 680 && p.y >= 430 && p.y <= 502) start(); return; }
   if (!state) return;
   const { x, y } = pos(e); mouse = { x, y };
@@ -413,10 +468,13 @@ cv.addEventListener("mousedown", e => {
   }
 });
 addEventListener("keydown", e => {
-  if (e.key.toLowerCase() === "m") toggleMute();
+  const k = e.key.toLowerCase();
+  if (k === "i") { toggleIntel(); return; }
+  if (e.key === "Escape" && intelModal.classList.contains("open")) { toggleIntel(false); return; }
+  if (intelModal.classList.contains("open")) return;
+  if (k === "m") toggleMute();
   if (screen === "menu") { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); start(); } return; }
   if (!state) return;
-  const k = e.key.toLowerCase();
   if (state.status !== "playing") { if (k === "r") send({ action: "reset" }); return; }
   if (k >= "1" && k <= "5") { sel = +k - 1; shovel = false; } else if (k === "x") shovel = !shovel;
 });
